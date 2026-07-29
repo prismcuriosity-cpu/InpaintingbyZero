@@ -46,12 +46,31 @@ batch_size=1)` replaces the old `--config configs/final.yaml --set fold=1 batch_
 
 ## Notebook-specific defaults
 
-Notebook-defined classes and functions cannot be pickled for `multiprocessing` spawn, so:
-
 * `PREP_WORKERS = 1` — `build_cache` runs sequentially.
-* `NUM_WORKERS = 0` — in-process data loading. Raise it on Linux/macOS; leave it at 0 on
-  Windows.
+* `NUM_WORKERS = 0` — in-process data loading.
 * TensorBoard is optional — logging no-ops if it is not installed rather than raising.
+
+The first two are conservative defaults for **native Windows**, where `multiprocessing` spawn
+re-imports `__main__` in the child and so cannot reach `prepare_case` or `InpaintTrainDataset`
+when they are defined in notebook cells. Under WSL2/Linux/macOS, fork makes both work — raise
+them to 4–8.
+
+## WSL2
+
+Runs unmodified, and is the better place to run it: both worker paths come back.
+
+* Install the NVIDIA driver on the **Windows** side only — never inside the distro. Check
+  `nvidia-smi` in WSL first, and install the cu128 torch wheel inside WSL.
+* Translate the §0 paths: `D:/M Challange/…` → `/mnt/d/M Challange/…`.
+* **Keep `CACHE_DIR` off `/mnt/`.** Training memory-maps slabs out of a ~26 GB cache all day,
+  and `/mnt/*` goes through the 9p/drvfs bridge, where small random reads are far slower than
+  on the distro's ext4. Put it under `/home/…`. `DATA_ROOT` can stay on `/mnt/d` — prep reads
+  it once.
+* `PREP_WORKERS = 4`, `NUM_WORKERS = 6`.
+* `jupyter notebook --no-browser`, then open the printed `127.0.0.1` URL in your Windows
+  browser; localhost is forwarded automatically.
+
+Full details, including `.wslconfig` RAM settings, are in the notebook appendix.
 
 The numerical code is otherwise the package source unchanged, with the `from .module import …`
 lines removed because everything now shares one namespace.
@@ -60,5 +79,7 @@ lines removed because everything now shares one namespace.
 
 Executed end to end on CPU with synthetic data: prep, shape pool, training (both the plain
 reconstruction path and stage-2 GAN + tissue head + deep supervision + wavelet + FFC + boundary
-refine), validation, figures, submission writing, and the analysis helpers. GPU throughput and
-real-data numbers are untested here.
+refine), validation, figures, submission writing, and the analysis helpers. Also verified on
+Linux that `PREP_WORKERS = 4` and `NUM_WORKERS = 2` both work from notebook-defined code, which
+is what the WSL2 recommendation rests on. GPU throughput and real-data numbers are untested
+here.
